@@ -60,11 +60,11 @@ function processMeasurements(data) {
     }
     // Transformar los registros
     const measurements = records.map(r => ({
-        date: r.timestamp.slice(0, 10),
+        timestamp: r.timestamp,
         consumption: Number(r.value)
     }));
     // Ordenar cronológicamente, del más reciente al más antiguo
-    measurements.sort((a, b) => b.date.localeCompare(a.date));
+    measurements.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     // Validar que tenemos los tres días necesarios
     if (measurements.length < 3) {
         throw new Error("KUNNA_NOT_ENOUGH_DATA");
@@ -94,7 +94,8 @@ function buildFeatures(measurements, predictionDate) {
     ];
 }
 
-async function getFeatures() {
+// Adquirir y preparar una muestra completa para guardarla en MongoDB
+async function acquireSample() {
     const timeRange = getTimeRange();
     console.log("Rango temporal:", timeRange);
 
@@ -112,10 +113,21 @@ async function getFeatures() {
     );
     console.log("Features:", features);
 
-    // TODO 4: Devolver el vector.
-    return features;
+    // TODO 4: Devolver la muestra con toda la información para la persistencia
+    return {
+        source: "KUNNA",
+        deviceId: process.env.KUNNA_ALIAS,
+        magnitude: "electricityfacility",
+        metric: "kWh",
+        timeStart: timeRange.start,
+        timeEnd: timeRange.end,
+        predictionDate: timeRange.predictionDate,
+        measurements: measurements,
+        features: features,
+        featureCount: features.length
+    };
 }
 
 module.exports = {
-    getFeatures
+    acquireSample
 };
