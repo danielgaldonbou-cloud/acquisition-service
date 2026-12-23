@@ -42,6 +42,14 @@ async function createSample(req, res) {
 
         console.error(error);
 
+        // 502 o 504 si ha fallado KUNNA
+        if (error.status === 502 || error.status === 504) {
+            return res.status(error.status).json({
+                message: error.message
+            });
+        }
+
+        // 500 si el error es al procesar o guardar en MongoDB
         res.status(500).json({
             message: 'Internal server error'
         });

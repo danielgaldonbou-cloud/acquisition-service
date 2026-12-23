@@ -1,3 +1,13 @@
+// Tiempo máximo de espera a KUNNA (menor que el del orquestador, que es 10 s)
+const TIMEOUT_MS = 8000;
+
+// Crear un error con el código HTTP que debe devolver el controlador
+function crearError(mensaje, status) {
+    const error = new Error(mensaje);
+    error.status = status;
+    return error;
+}
+
 // Calcular el rango de fechas que pedimos a KUNNA
 // Antes de las 23:00 se predice hoy; a partir de las 23:00, mañana
 function getTimeRange() {
@@ -40,15 +50,32 @@ async function fetchKunna(timeStart, timeEnd) {
         ],
         export_format: "json"
     };
-    const response = await fetch(process.env.KUNNA_URL, {
-        method: "POST",
-        headers: headers,
-        body: JSON.stringify(body)
-    });
-    if (!response.ok) {
-        throw new Error(`KUNNA_BAD_STATUS:${response.status}`);
+    let response;
+    let data;
+    try {
+        response = await fetch(process.env.KUNNA_URL, {
+            method: "POST",
+            headers: headers,
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(TIMEOUT_MS)
+        });
+        if (response.ok) {
+            data = await response.json();
+        }
+    } catch (err) {
+        console.error(err);
+        // KUNNA ha tardado demasiado en responder
+        if (err.name === "TimeoutError") {
+            throw crearError("KUNNA_TIMEOUT", 504);
+        }
+        // KUNNA no responde o su respuesta no es un JSON válido
+        throw crearError("KUNNA_CONNECTION_ERROR", 502);
     }
-    return await response.json();
+    // KUNNA ha respondido con un error
+    if (!response.ok) {
+        throw crearError(`KUNNA_BAD_STATUS:${response.status}`, 502);
+    }
+    return data;
 }
 
 // TODO 2: quedarnos con la fecha y el consumo de cada día
@@ -56,7 +83,7 @@ function processMeasurements(data) {
     // Extraer los registros de la respuesta
     const records = data?.data?.records;
     if (!Array.isArray(records)) {
-        throw new Error("KUNNA_INVALID_RESULT");
+        throw crearError("KUNNA_INVALID_RESULT", 502);
     }
     // Transformar los registros
     const measurements = records.map(r => ({
@@ -67,7 +94,7 @@ function processMeasurements(data) {
     measurements.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
     // Validar que tenemos los tres días necesarios
     if (measurements.length < 3) {
-        throw new Error("KUNNA_NOT_ENOUGH_DATA");
+        throw crearError("KUNNA_NOT_ENOUGH_DATA", 502);
     }
     // Devolver las medidas procesadas
     return measurements.slice(0, 3);
